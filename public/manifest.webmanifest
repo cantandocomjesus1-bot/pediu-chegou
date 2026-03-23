@@ -1,0 +1,17 @@
+{
+  "name": "Delivery",
+  "short_name": "Delivery",
+  "description": "Cardápio e pedidos",
+  "theme_color": "#ea1d2c",
+  "background_color": "#0f0e12",
+  "display": "standalone",
+  "start_url": "/",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

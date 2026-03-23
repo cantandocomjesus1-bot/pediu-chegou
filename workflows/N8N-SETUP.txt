@@ -1,0 +1,33 @@
+Delivery PWA — n8n (pedido pronto + Evolution)
+==============================================
+
+Arquivo do workflow: n8n-order-ready.json
+
+1) n8n: Import from File → n8n-order-ready.json.
+2) No nó "POST Evolution WhatsApp": cole a apikey da Evolution no header (não commite).
+3) Ative o workflow. Copie a URL de PRODUÇÃO do Webhook (não "test").
+4) No app: Admin → aba Loja → "URL webhook n8n" → cole essa URL → Salvar.
+
+Por que o n8n "não acordava"?
+O navegador bloqueia muitos POSTs diretos para outro domínio/IP (CORS). O pedido até
+saía do app, mas a requisição morria antes de chegar no n8n.
+
+Solução: Edge Function no Supabase (o servidor chama o n8n, sem CORS no browser).
+
+Deploy da função forward-n8n-webhook
+-------------------------------------
+Requisitos: Supabase CLI logado no projeto (`supabase link`).
+
+  cd pasta-do-projeto
+  supabase functions deploy forward-n8n-webhook
+
+Depois do deploy, o app usa automaticamente essa função; a URL do n8n continua só no
+banco (Loja → URL webhook). Se a função não existir, o app tenta POST direto (pode
+falhar por CORS).
+
+Auth na função: admin logado pode disparar qualquer evento; checkout público só
+order_created e o pedido precisa existir no banco (validação por order_number).
+
+Database Webhook (opcional): ainda pode usar UPDATE em orders no Supabase apontando
+para o n8n se quiser duplicar o gatilho; não é obrigatório se a Edge Function estiver
+no ar.

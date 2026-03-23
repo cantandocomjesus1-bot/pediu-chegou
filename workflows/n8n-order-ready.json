@@ -1,0 +1,120 @@
+{
+  "name": "Delivery PWA - Aviso pedido pronto (cliente)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "delivery-order-ready",
+        "responseMode": "lastNode",
+        "options": {}
+      },
+      "id": "wh-001",
+      "name": "Webhook POST",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300],
+      "webhookId": "delivery-order-ready"
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $input.first().json;\nconst p = raw.body !== undefined ? raw.body : raw;\nreturn [{ json: p }];"
+      },
+      "id": "cd-001",
+      "name": "Normalizar payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict" },
+          "conditions": [
+            {
+              "id": "ev",
+              "leftValue": "={{ $json.event }}",
+              "rightValue": "order_ready",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-001",
+      "name": "É order_ready?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [680, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const p = $input.first().json;\nreturn [{\n  json: {\n    number: String(p.customer_whatsapp_digits ?? ''),\n    text: String(p.message_plain ?? ''),\n  },\n}];"
+      },
+      "id": "cd-002",
+      "name": "Body Evolution",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [900, 200]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=http://72.60.159.183:8080/message/sendText/caio_zap",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "apikey", "value": "COLE_AQUI_A_CHAVE_API_EVOLUTION" }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "keypair",
+        "bodyParameters": {
+          "parameters": [
+            { "name": "number", "value": "={{ $json.number }}" },
+            { "name": "text", "value": "={{ $json.text }}" }
+          ]
+        },
+        "options": {}
+      },
+      "id": "http-001",
+      "name": "POST Evolution WhatsApp",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1120, 200],
+      "notesInFlow": true,
+      "notes": "Cole no header apikey a chave da Evolution (Settings → API Key). Não commite a chave."
+    },
+    {
+      "parameters": {
+        "content": "## Delivery PWA + Evolution\n\n1. Ative o workflow → copie a **URL de produção** do Webhook.\n2. Cole em **Admin → URL webhook n8n**.\n3. No nó **POST Evolution**, substitua `COLE_AQUI...` pela **apikey** da instância (ou use variável de ambiente no n8n).\n4. Instância: `caio_zap` — URL: `/message/sendText/caio_zap`.\n5. **CORS:** se o admin não disparar o webhook, use **Database Webhook** no Supabase (UPDATE em `orders`) com a mesma URL.\n\n`notify_type`: saiu_entrega | pronto_retirada",
+        "height": 400,
+        "width": 420
+      },
+      "id": "st-001",
+      "name": "Leia-me",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [180, 60]
+    }
+  ],
+  "connections": {
+    "Webhook POST": {
+      "main": [[{ "node": "Normalizar payload", "type": "main", "index": 0 }]]
+    },
+    "Normalizar payload": {
+      "main": [[{ "node": "É order_ready?", "type": "main", "index": 0 }]]
+    },
+    "É order_ready?": {
+      "main": [
+        [{ "node": "Body Evolution", "type": "main", "index": 0 }],
+        []
+      ]
+    },
+    "Body Evolution": {
+      "main": [[{ "node": "POST Evolution WhatsApp", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": { "executionOrder": "v1" }
+}

@@ -1,0 +1,9 @@
+# Apache (DocumentRoot = esta pasta) — evita index.html e HTML presos em cache após deploy.
+# Requer: AllowOverride FileInfo (ou All) e a2enmod headers
+
+<IfModule mod_headers.c>
+  <FilesMatch "\.(html|htm)$">
+    Header set Cache-Control "no-store, no-cache, must-revalidate, max-age=0"
+    Header set Pragma "no-cache"
+  </FilesMatch>
+</IfModule>

@@ -1,0 +1,3 @@
+# https://supabase.com/docs/guides/functions/function-configuration
+[functions.forward-n8n-webhook]
+verify_jwt = false

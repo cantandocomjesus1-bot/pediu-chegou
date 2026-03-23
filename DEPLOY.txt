@@ -1,0 +1,35 @@
+Deploy — delivery-pwa
+================================
+
+Comando:
+  npm run deploy
+
+Faz: (1) npm run build  (2) scp de dist/ para a VPS  (3) supabase functions deploy forward-n8n-webhook
+
+Configuração
+------------
+  .env
+    VITE_SUPABASE_URL, VITE_SUPABASE_ANON_KEY (obrigatórios no build)
+    VITE_PUBLIC_URL — opcional; URL mostrada no fim do deploy
+    SUPABASE_PROJECT_REF — só para: npm run supabase:link
+
+  deploy.env (copiar de deploy.env.example)
+    DEPLOY_USER, DEPLOY_HOST, DEPLOY_PATH — obrigatórios para o upload
+    DEPLOY_PORT — opcional (padrão 22)
+    DEPLOY_SKIP_VPS=1 — só build + Supabase
+    DEPLOY_SKIP_SUPABASE=1 — não publica a função
+    DEPLOY_NO_PURGE=1 — não apaga o remoto antes do scp
+
+Outros comandos
+---------------
+  npm run deploy:supabase — só Edge Function
+  npm run supabase:link   — supabase link (primeira vez)
+
+Apache (HTTPS)
+--------------
+  DocumentRoot do VirtualHost :443 deve ser o mesmo que DEPLOY_PATH.
+  Exemplo: deploy/apache-vhost.example.conf
+
+SSH sem chave
+-------------
+  Gere chave ed25519 e copie a .pub para authorized_keys no servidor; o scp usa a mesma chave.
