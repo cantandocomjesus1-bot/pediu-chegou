@@ -1,0 +1,40 @@
+DNS e subdomínios — Pediu Chegou (multi-tenant)
+================================================
+
+O app resolve a loja pelo PRIMEIRO rótulo do hostname:
+  loja-x.pediu-chegou.synapses-ia.com.br  →  slug "loja-x" na tabela establishments
+
+O host da PLATAFORMA (sem loja no 1.º segmento) define-se em VITE_PLATFORM_HOSTS:
+  pediu-chegou.synapses-ia.com.br  →  landing / Home conforme VITE_DEFAULT_TENANT_SLUG
+
+1) DNS (no teu provedor: Registro.br, Cloudflare, etc.)
+   - Registo A ou AAAA:  pediu-chegou.synapses-ia.com.br  →  IP do servidor (ou do CDN)
+   - Wildcard:  *.pediu-chegou.synapses-ia.com.br  →  MESMO destino (A/AAAA ou CNAME para o mesmo host)
+     Sem wildcard, cada loja nova precisaria de um registo DNS manual.
+
+2) Servidor web (ex.: Nginx no VPS)
+   - O MESMO site estático (pasta dist/) deve servir para:
+       pediu-chegou.synapses-ia.com.br
+       qualquer-subdominio.pediu-chegou.synapses-ia.com.br
+   - SPA: todas as rotas devem cair em index.html (try_files).
+   - Exemplo em: deploy/nginx-spa-wildcard.example.conf
+
+3) Build de produção (.env no build)
+   - VITE_PUBLIC_URL=https://pediu-chegou.synapses-ia.com.br
+   - VITE_PLATFORM_HOSTS=pediu-chegou.synapses-ia.com.br
+   - VITE_DEFAULT_TENANT_SLUG=loja-principal   (ou o slug da loja na raiz)
+   - Voltar a correr: npm run build  e fazer deploy da pasta dist/
+
+4) Supabase — Authentication → URL Configuration
+   - Site URL: https://pediu-chegou.synapses-ia.com.br
+   - Redirect URLs: incluir
+       https://pediu-chegou.synapses-ia.com.br/**
+       https://*.pediu-chegou.synapses-ia.com.br/**
+     (se o painel não aceitar wildcard, adiciona cada subdomínio de loja à medida que crias)
+
+5) SSL (HTTPS)
+   - Certificado deve cobrir o apex e wildcard (*.pediu-chegou...) ou usar um proxy (Cloudflare) com SSL full.
+
+Cada comércio novo: criar linha em establishments com slug único; o cliente acede a
+  https://<slug>.pediu-chegou.synapses-ia.com.br
+desde que o DNS wildcard aponte para o mesmo sítio do app.

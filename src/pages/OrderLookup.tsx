@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { supabase } from '../lib/supabase'
+import { useTenant } from '../context/TenantContext'
 
 const statusLabel: Record<string, string> = {
   pendente: 'Pendente',
@@ -8,6 +9,7 @@ const statusLabel: Record<string, string> = {
 }
 
 export function OrderLookup() {
+  const { establishment } = useTenant()
   const [q, setQ] = useState('')
   const [loading, setLoading] = useState(false)
   const [orderNumber, setOrderNumber] = useState<string | null>(null)
@@ -15,6 +17,10 @@ export function OrderLookup() {
   const [error, setError] = useState<string | null>(null)
 
   async function search(e: React.FormEvent) {
+    if (!establishment) {
+      setError('Abra primeiro uma loja valida para buscar pedido.')
+      return
+    }
     e.preventDefault()
     const num = q.trim()
     if (!num) return
@@ -22,15 +28,18 @@ export function OrderLookup() {
     setError(null)
     setOrderNumber(null)
     setStatus(null)
-    const { data, error: err } = await supabase.rpc('get_order_status', {
-      p_order_number: num,
-    })
+    const { data, error: err } = await supabase
+      .from('orders')
+      .select('order_number, status')
+      .eq('establishment_id', establishment.id)
+      .eq('order_number', num)
+      .maybeSingle()
     setLoading(false)
     if (err) {
       setError(err.message)
       return
     }
-    const row = Array.isArray(data) ? data[0] : null
+    const row = data
     if (!row) {
       setError('Pedido não encontrado.')
       return

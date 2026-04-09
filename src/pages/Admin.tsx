@@ -1,6 +1,7 @@
 import type { Session } from '@supabase/supabase-js'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { useTenant } from '../context/TenantContext'
 import { MENU_CATEGORIES } from '../lib/categories'
 import { canAttemptGeocode, type AddressParts } from '../lib/addressBrazil'
 import {
@@ -10,12 +11,14 @@ import {
   type DayKey,
 } from '../lib/businessHours'
 import { geocodeBrazil } from '../lib/geo'
+import { getSuperAdminEmail } from '../lib/platformConfig'
 import {
   supabase,
   type OrderRow,
   type OrderStatus,
   type ProductRow,
   type StoreSettingsRow,
+  type EstablishmentRow,
 } from '../lib/supabase'
 import { sendN8nWebhook } from '../lib/n8nWebhook'
 import {
@@ -25,7 +28,8 @@ import {
   waMeUrl,
 } from '../lib/whatsapp'
 
-type Tab = 'cardapio' | 'config' | 'pedidos'
+type Tab = 'cardapio' | 'config' | 'pedidos' | 'seguranca'
+type SuperAdminTab = 'lojas' | 'faturamento' | 'seguranca'
 
 function AdminHomeLink() {
   return (
@@ -47,6 +51,7 @@ const statusOptions: { value: OrderStatus; label: string }[] = [
 ]
 
 export function Admin() {
+  const { establishment } = useTenant()
   const [session, setSession] = useState<Session | null>(null)
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -81,6 +86,10 @@ export function Admin() {
     await supabase.auth.signOut()
   }
 
+  const superAdminEmail = getSuperAdminEmail()
+  const isSuperAdmin =
+    (session?.user.email ?? '').trim().toLowerCase() === superAdminEmail
+
   if (loadingAuth) {
     return (
       <div className="page narrow">
@@ -94,7 +103,10 @@ export function Admin() {
     return (
       <div className="page narrow">
         <AdminHomeLink />
-        <h1>Admin</h1>
+        <h1>Painel Pediu Chegou</h1>
+        <p className="muted small-gap">
+          Super admin da plataforma ou dono de uma loja (subdomínio da loja).
+        </p>
         <form className="card admin-login" onSubmit={login}>
           <label className="field">
             <span>E-mail</span>
@@ -123,6 +135,24 @@ export function Admin() {
             Entrar
           </button>
         </form>
+      </div>
+    )
+  }
+
+  if (isSuperAdmin) {
+    return (
+      <SuperAdminDashboard onLogout={logout} superAdminEmail={superAdminEmail} />
+    )
+  }
+
+  if (!establishment || session.user.id !== establishment.owner_id) {
+    return (
+      <div className="page narrow">
+        <AdminHomeLink />
+        <h1>Painel</h1>
+        <p className="error-msg">
+          Este usuario nao tem acesso a este tenant. Entre no subdominio da sua loja.
+        </p>
       </div>
     )
   }
@@ -162,10 +192,18 @@ export function Admin() {
         >
           Pedidos
         </button>
+        <button
+          type="button"
+          className={tab === 'seguranca' ? 'active' : ''}
+          onClick={() => setTab('seguranca')}
+        >
+          Segurança
+        </button>
       </div>
-      {tab === 'cardapio' ? <AdminProducts /> : null}
-      {tab === 'config' ? <AdminSettings /> : null}
-      {tab === 'pedidos' ? <AdminOrders /> : null}
+      {tab === 'cardapio' ? <AdminProducts establishmentId={establishment.id} /> : null}
+      {tab === 'config' ? <AdminSettings establishmentId={establishment.id} /> : null}
+      {tab === 'pedidos' ? <AdminOrders establishmentId={establishment.id} /> : null}
+      {tab === 'seguranca' ? <OwnerChangePassword variant="loja" /> : null}
     </div>
   )
 }
@@ -176,7 +214,432 @@ function parsePriceInput(raw: string): number | null {
   return Math.round(n * 100) / 100
 }
 
-function AdminProducts() {
+function OwnerChangePassword({ variant = 'loja' }: { variant?: 'loja' | 'plataforma' }) {
+  const [next, setNext] = useState('')
+  const [confirm, setConfirm] = useState('')
+  const [err, setErr] = useState<string | null>(null)
+  const [ok, setOk] = useState(false)
+  const [saving, setSaving] = useState(false)
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault()
+    setErr(null)
+    setOk(false)
+    if (next.length < 6) {
+      setErr('Use pelo menos 6 caracteres na nova senha.')
+      return
+    }
+    if (next !== confirm) {
+      setErr('A confirmação não confere com a nova senha.')
+      return
+    }
+    setSaving(true)
+    const { error } = await supabase.auth.updateUser({ password: next })
+    setSaving(false)
+    if (error) {
+      setErr(error.message)
+      return
+    }
+    setNext('')
+    setConfirm('')
+    setOk(true)
+  }
+
+  return (
+    <div className="card admin-settings">
+      <h2 className="admin-section-title">Alterar senha</h2>
+      <p className="muted small-gap">
+        {variant === 'plataforma'
+          ? 'Você continua logado após trocar a senha da conta de super admin da plataforma.'
+          : 'Você continua logado após trocar a senha. Use uma senha forte e única para esta loja.'}
+      </p>
+      {ok ? (
+        <p className="muted" role="status">
+          Senha atualizada.
+        </p>
+      ) : null}
+      {err ? <p className="error-msg">{err}</p> : null}
+      <form className="admin-section" onSubmit={submit}>
+        <label className="field">
+          <span>Nova senha</span>
+          <input
+            className="input"
+            type="password"
+            autoComplete="new-password"
+            value={next}
+            onChange={(e) => setNext(e.target.value)}
+            required
+            minLength={6}
+          />
+        </label>
+        <label className="field">
+          <span>Confirmar nova senha</span>
+          <input
+            className="input"
+            type="password"
+            autoComplete="new-password"
+            value={confirm}
+            onChange={(e) => setConfirm(e.target.value)}
+            required
+            minLength={6}
+          />
+        </label>
+        <button type="submit" className="btn primary" disabled={saving}>
+          {saving ? 'Salvando…' : 'Atualizar senha'}
+        </button>
+      </form>
+    </div>
+  )
+}
+
+function SuperAdminDashboard({
+  onLogout,
+  superAdminEmail,
+}: {
+  onLogout: () => void | Promise<void>
+  superAdminEmail: string
+}) {
+  const [tab, setTab] = useState<SuperAdminTab>('lojas')
+
+  return (
+    <div className="page admin-page">
+      <header className="admin-header">
+        <div>
+          <h1>Pediu Chegou — Plataforma</h1>
+          <p className="muted small" style={{ margin: '0.25rem 0 0' }}>
+            Comércios cadastrados e faturamento consolidado · {superAdminEmail}
+          </p>
+        </div>
+        <div className="admin-header-actions">
+          <Link to="/" className="btn secondary">
+            Início
+          </Link>
+          <button type="button" className="btn secondary" onClick={() => void onLogout()}>
+            Sair
+          </button>
+        </div>
+      </header>
+      <div className="admin-tabs">
+        <button
+          type="button"
+          className={tab === 'lojas' ? 'active' : ''}
+          onClick={() => setTab('lojas')}
+        >
+          Comércios
+        </button>
+        <button
+          type="button"
+          className={tab === 'faturamento' ? 'active' : ''}
+          onClick={() => setTab('faturamento')}
+        >
+          Faturamento
+        </button>
+        <button
+          type="button"
+          className={tab === 'seguranca' ? 'active' : ''}
+          onClick={() => setTab('seguranca')}
+        >
+          Segurança
+        </button>
+      </div>
+      {tab === 'lojas' ? <SuperAdminEstablishments /> : null}
+      {tab === 'faturamento' ? <SuperAdminRevenue /> : null}
+      {tab === 'seguranca' ? <OwnerChangePassword variant="plataforma" /> : null}
+    </div>
+  )
+}
+
+function SuperAdminRevenue() {
+  const [loading, setLoading] = useState(true)
+  const [err, setErr] = useState<string | null>(null)
+  const [byEstablishment, setByEstablishment] = useState<
+    Map<string, { revenue: number; count: number }>
+  >(new Map())
+  const [names, setNames] = useState<Record<string, string>>({})
+
+  useEffect(() => {
+    let cancelled = false
+    ;(async () => {
+      setErr(null)
+      const [{ data: est, error: e1 }, { data: ord, error: e2 }] = await Promise.all([
+        supabase.from('establishments').select('id, name'),
+        supabase.from('orders').select('establishment_id, total'),
+      ])
+      if (cancelled) return
+      if (e1 || e2) {
+        setErr(e1?.message ?? e2?.message ?? 'Erro ao carregar dados.')
+        setLoading(false)
+        return
+      }
+      const nm: Record<string, string> = {}
+      for (const row of est ?? []) {
+        const r = row as { id: string; name: string }
+        nm[r.id] = r.name
+      }
+      const m = new Map<string, { revenue: number; count: number }>()
+      for (const row of ord ?? []) {
+        const r = row as { establishment_id: string; total: number }
+        const id = r.establishment_id
+        const cur = m.get(id) ?? { revenue: 0, count: 0 }
+        cur.revenue += Number(r.total) || 0
+        cur.count += 1
+        m.set(id, cur)
+      }
+      setNames(nm)
+      setByEstablishment(m)
+      setLoading(false)
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const rows = useMemo(() => {
+    const merged = new Map(byEstablishment)
+    for (const id of Object.keys(names)) {
+      if (!merged.has(id)) merged.set(id, { revenue: 0, count: 0 })
+    }
+    return Array.from(merged.entries()).sort((a, b) => b[1].revenue - a[1].revenue)
+  }, [byEstablishment, names])
+
+  const grand = useMemo(() => {
+    let revenue = 0
+    let count = 0
+    for (const [, v] of byEstablishment) {
+      revenue += v.revenue
+      count += v.count
+    }
+    return { revenue, count }
+  }, [byEstablishment])
+
+  if (loading) return <p className="muted">Carregando faturamento…</p>
+
+  return (
+    <div className="admin-section">
+      <h2>Faturamento (pedidos registrados)</h2>
+      <p className="muted small-gap">
+        Soma do campo <code>total</code> dos pedidos por comércio. Valores refletem o que
+        foi gravado no sistema (não substitui contabilidade).
+      </p>
+      {err ? <p className="error-msg">{err}</p> : null}
+      <div className="card" style={{ marginBottom: '1rem' }}>
+        <strong>Total da plataforma</strong>
+        <p className="muted small" style={{ margin: '0.35rem 0 0' }}>
+          {grand.count} pedido(s) · R$ {grand.revenue.toFixed(2)}
+        </p>
+      </div>
+      {rows.length === 0 ? (
+        <p className="muted">Nenhum pedido ainda.</p>
+      ) : (
+        <div className="orders-table-wrap">
+          <table className="orders-table">
+            <thead>
+              <tr>
+                <th>Comércio</th>
+                <th>Pedidos</th>
+                <th>Faturamento (R$)</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(([id, v]) => (
+                <tr key={id}>
+                  <td>{names[id] ?? id.slice(0, 8) + '…'}</td>
+                  <td>{v.count}</td>
+                  <td>{v.revenue.toFixed(2)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function SuperAdminEstablishments() {
+  const [list, setList] = useState<EstablishmentRow[]>([])
+  const [name, setName] = useState('')
+  const [slug, setSlug] = useState('')
+  const [ownerEmail, setOwnerEmail] = useState('')
+  const [ownerPassword, setOwnerPassword] = useState('')
+  const [ownerPasswordConfirm, setOwnerPasswordConfirm] = useState('')
+  const [logoUrl, setLogoUrl] = useState('')
+  const [status, setStatus] = useState<'active' | 'inactive'>('active')
+  const [err, setErr] = useState<string | null>(null)
+  const [saving, setSaving] = useState(false)
+
+  const load = useCallback(async () => {
+    const { data } = await supabase
+      .from('establishments')
+      .select('*')
+      .order('created_at', { ascending: false })
+    setList((data ?? []) as EstablishmentRow[])
+  }, [])
+
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  async function createOrUpdate(e: React.FormEvent) {
+    e.preventDefault()
+    setErr(null)
+    const cleanEmail = ownerEmail.trim().toLowerCase()
+    const pwd = ownerPassword.trim()
+    const pwdConfirm = ownerPasswordConfirm.trim()
+
+    if (pwd !== pwdConfirm) {
+      setErr('As senhas do dono não conferem.')
+      return
+    }
+
+    let ownerId: string
+
+    if (pwd.length > 0) {
+      if (pwd.length < 6) {
+        setErr('A senha do dono deve ter pelo menos 6 caracteres.')
+        return
+      }
+      setSaving(true)
+      const { data: fnData, error: fnErr } = await supabase.functions.invoke<{
+        user_id?: string
+        error?: string
+      }>('admin-upsert-owner', {
+        body: { email: cleanEmail, password: pwd },
+      })
+      setSaving(false)
+      if (fnErr) {
+        setErr(fnErr.message)
+        return
+      }
+      const raw = fnData as { user_id?: string; error?: string } | null
+      if (raw && typeof raw === 'object' && 'error' in raw && raw.error) {
+        setErr(String(raw.error))
+        return
+      }
+      if (!raw?.user_id) {
+        setErr('Não foi possível criar ou atualizar o usuário dono.')
+        return
+      }
+      ownerId = raw.user_id
+    } else {
+      const { data: userData, error: userErr } = await supabase.rpc('find_user_id_by_email', {
+        p_email: cleanEmail,
+      })
+      if (userErr || !userData) {
+        setErr(
+          'Dono não encontrado. Informe uma senha para criar o usuário ou cadastre o e-mail antes no Auth.',
+        )
+        return
+      }
+      ownerId = String(userData)
+    }
+
+    const payload = {
+      name: name.trim(),
+      slug: slug.trim().toLowerCase(),
+      owner_id: ownerId,
+      logo_url: logoUrl.trim() || null,
+      status,
+    }
+    const { error } = await supabase.from('establishments').upsert(payload, {
+      onConflict: 'slug',
+    })
+    if (error) {
+      setErr(error.message)
+      return
+    }
+    setName('')
+    setSlug('')
+    setOwnerEmail('')
+    setOwnerPassword('')
+    setOwnerPasswordConfirm('')
+    setLogoUrl('')
+    setStatus('active')
+    await load()
+  }
+
+  async function remove(id: string) {
+    if (!confirm('Remover esta loja?')) return
+    const { error } = await supabase.from('establishments').delete().eq('id', id)
+    if (error) alert(error.message)
+    else void load()
+  }
+
+  return (
+    <div className="admin-section">
+      <h2>Lojas da plataforma</h2>
+      <form className="card" onSubmit={createOrUpdate}>
+        {err ? <p className="error-msg">{err}</p> : null}
+        <label className="field">
+          <span>Nome da loja</span>
+          <input className="input" value={name} onChange={(e) => setName(e.target.value)} required />
+        </label>
+        <label className="field">
+          <span>Slug (subdominio)</span>
+          <input className="input" value={slug} onChange={(e) => setSlug(e.target.value)} required />
+        </label>
+        <label className="field">
+          <span>Email do dono</span>
+          <input className="input" type="email" value={ownerEmail} onChange={(e) => setOwnerEmail(e.target.value)} required />
+        </label>
+        <label className="field">
+          <span>Senha inicial do dono</span>
+          <input
+            className="input"
+            type="password"
+            autoComplete="new-password"
+            value={ownerPassword}
+            onChange={(e) => setOwnerPassword(e.target.value)}
+            placeholder="Mínimo 6 caracteres — obrigatório para criar usuário novo"
+          />
+        </label>
+        <label className="field">
+          <span>Confirmar senha do dono</span>
+          <input
+            className="input"
+            type="password"
+            autoComplete="new-password"
+            value={ownerPasswordConfirm}
+            onChange={(e) => setOwnerPasswordConfirm(e.target.value)}
+          />
+        </label>
+        <p className="muted small">
+          Com senha preenchida, o usuário é criado no Auth (se não existir) ou a senha é
+          atualizada. Deixe em branco só se o dono já existir e você não quiser alterar a
+          senha agora.
+        </p>
+        <label className="field">
+          <span>Logo URL (opcional)</span>
+          <input className="input" value={logoUrl} onChange={(e) => setLogoUrl(e.target.value)} />
+        </label>
+        <label className="field">
+          <span>Status</span>
+          <select className="input" value={status} onChange={(e) => setStatus(e.target.value as 'active' | 'inactive')}>
+            <option value="active">Ativo</option>
+            <option value="inactive">Inativo</option>
+          </select>
+        </label>
+        <button type="submit" className="btn primary" disabled={saving}>
+          {saving ? 'Salvando…' : 'Salvar loja'}
+        </button>
+      </form>
+
+      <div className="admin-grid">
+        {list.map((row) => (
+          <div key={row.id} className="card">
+            <strong>{row.name}</strong>
+            <p className="muted small">slug: {row.slug} · {row.status}</p>
+            <button type="button" className="btn small danger" onClick={() => void remove(row.id)}>
+              Remover
+            </button>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function AdminProducts({ establishmentId }: { establishmentId: string }) {
   const [list, setList] = useState<ProductRow[]>([])
   const [loading, setLoading] = useState(true)
   const [editing, setEditing] = useState<Partial<ProductRow> | null>(null)
@@ -187,10 +650,11 @@ function AdminProducts() {
     const { data, error } = await supabase
       .from('products')
       .select('*')
+      .eq('establishment_id', establishmentId)
       .order('sort_order', { ascending: true })
     if (!error && data) setList(data as ProductRow[])
     setLoading(false)
-  }, [])
+  }, [establishmentId])
 
   useEffect(() => {
     load()
@@ -226,6 +690,7 @@ function AdminProducts() {
       image_url: editing.image_url ?? null,
       active: editing.active !== false,
       sort_order: editing.sort_order ?? 0,
+      establishment_id: establishmentId,
     }
 
     setSaving(true)
@@ -235,6 +700,7 @@ function AdminProducts() {
           .from('products')
           .update(row)
           .eq('id', editing.id)
+          .eq('establishment_id', establishmentId)
         if (error) {
           setProductErr(error.message)
           return
@@ -255,7 +721,11 @@ function AdminProducts() {
 
   async function remove(id: string) {
     if (!confirm('Remover este item?')) return
-    const { error } = await supabase.from('products').delete().eq('id', id)
+    const { error } = await supabase
+      .from('products')
+      .delete()
+      .eq('id', id)
+      .eq('establishment_id', establishmentId)
     if (error) alert(error.message)
     else load()
   }
@@ -482,7 +952,7 @@ function storeRowFromDb(row: Record<string, unknown>): StoreSettingsRow {
   }
 }
 
-function AdminSettings() {
+function AdminSettings({ establishmentId }: { establishmentId: string }) {
   const [s, setS] = useState<StoreSettingsRow | null>(null)
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -506,7 +976,7 @@ function AdminSettings() {
         const { data, error } = await supabase
           .from('store_settings')
           .select('*')
-          .eq('id', 1)
+          .eq('establishment_id', establishmentId)
           .single()
         if (cancelled) return
         setLoading(false)
@@ -539,7 +1009,7 @@ function AdminSettings() {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [establishmentId])
 
   function setDayPeriods(day: DayKey, periods: BusinessHours[DayKey]['periods']) {
     setS((prev) =>
@@ -644,7 +1114,7 @@ function AdminSettings() {
           home_banner_url: s.home_banner_url?.trim() || null,
           updated_at: new Date().toISOString(),
         })
-        .eq('id', 1)
+        .eq('establishment_id', establishmentId)
       if (error) {
         setSettingsErr(error.message)
         return
@@ -720,7 +1190,7 @@ function AdminSettings() {
           home_banner_url: publicUrl,
           updated_at: new Date().toISOString(),
         })
-        .eq('id', 1)
+        .eq('establishment_id', establishmentId)
         .select('home_banner_url')
         .single()
       if (dbErr) {
@@ -748,7 +1218,7 @@ function AdminSettings() {
           home_banner_url: null,
           updated_at: new Date().toISOString(),
         })
-        .eq('id', 1)
+        .eq('establishment_id', establishmentId)
       if (error) {
         alert(error.message)
         return
@@ -1102,7 +1572,7 @@ function OrderRowCellsBase({ o }: { o: OrderRow }) {
   )
 }
 
-function AdminOrders() {
+function AdminOrders({ establishmentId }: { establishmentId: string }) {
   const [orders, setOrders] = useState<OrderRow[]>([])
   const [loading, setLoading] = useState(true)
   /** Status escolhido no select antes de clicar em Salvar */
@@ -1122,6 +1592,7 @@ function AdminOrders() {
     const { data, error } = await supabase
       .from('orders')
       .select('*')
+      .eq('establishment_id', establishmentId)
       .order('created_at', { ascending: false })
       .limit(100)
     if (!error && data) {
@@ -1134,7 +1605,7 @@ function AdminOrders() {
       )
     }
     setLoading(false)
-  }, [])
+  }, [establishmentId])
 
   useEffect(() => {
     load()
@@ -1142,7 +1613,11 @@ function AdminOrders() {
 
   async function setStatus(id: string, status: OrderStatus, order: OrderRow) {
     const prev = order.status
-    const { error } = await supabase.from('orders').update({ status }).eq('id', id)
+    const { error } = await supabase
+      .from('orders')
+      .update({ status })
+      .eq('id', id)
+      .eq('establishment_id', establishmentId)
     if (error) {
       alert(error.message)
       return
@@ -1163,7 +1638,7 @@ function AdminOrders() {
       const { data: settingsRow, error: settingsErr } = await supabase
         .from('store_settings')
         .select('n8n_webhook_url')
-        .eq('id', 1)
+        .eq('establishment_id', establishmentId)
         .single()
 
       if (settingsErr) {
@@ -1174,6 +1649,7 @@ function AdminOrders() {
       if (webhookUrl) {
         const payload = {
           event: 'order_ready' as const,
+          establishment_id: establishmentId,
           order_id: order.id,
           order_number: order.order_number,
           customer_whatsapp: order.customer_whatsapp,

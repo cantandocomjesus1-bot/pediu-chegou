@@ -8,6 +8,7 @@ import {
 import { formatAddressLine, type AddressParts } from '../lib/addressBrazil'
 import { supabase, type ProductRow } from '../lib/supabase'
 import { useCart } from '../context/CartContext'
+import { useTenant } from '../context/TenantContext'
 
 type StoreFooterInfo = {
   addressLine: string
@@ -15,6 +16,7 @@ type StoreFooterInfo = {
 }
 
 export function Home() {
+  const { establishment } = useTenant()
   const location = useLocation()
   const [products, setProducts] = useState<ProductRow[]>([])
   const [loading, setLoading] = useState(true)
@@ -30,11 +32,13 @@ export function Home() {
   const { addProduct, itemCount, subtotal } = useCart()
 
   useEffect(() => {
+    if (!establishment) return
     let cancelled = false
     ;(async () => {
       const { data, error } = await supabase
         .from('products')
         .select('*')
+        .eq('establishment_id', establishment.id)
         .eq('active', true)
         .order('sort_order', { ascending: true })
         .order('name', { ascending: true })
@@ -46,7 +50,7 @@ export function Home() {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [establishment])
 
   const applyStoreRow = useCallback((row: Record<string, unknown>) => {
     const parts: AddressParts = {
@@ -69,11 +73,12 @@ export function Home() {
   }, [])
 
   useEffect(() => {
+    if (!establishment) return
     let cancelled = false
     void supabase
       .from('store_settings')
       .select('*')
-      .eq('id', 1)
+      .eq('establishment_id', establishment.id)
       .single()
       .then(({ data, error }) => {
         if (cancelled) return
@@ -92,14 +97,16 @@ export function Home() {
     return () => {
       cancelled = true
     }
-  }, [applyStoreRow, location.pathname, location.key])
+  }, [applyStoreRow, location.pathname, location.key, establishment])
 
   useEffect(() => {
+    if (!establishment) return
+    const establishmentId = establishment.id
     function run() {
       void supabase
         .from('store_settings')
         .select('*')
-        .eq('id', 1)
+        .eq('establishment_id', establishmentId)
         .single()
         .then(({ data, error }) => {
           if (error || !data) return
@@ -115,7 +122,7 @@ export function Home() {
       window.removeEventListener('focus', run)
       document.removeEventListener('visibilitychange', onVisible)
     }
-  }, [applyStoreRow])
+  }, [applyStoreRow, establishment])
 
   const filtered = useMemo(() => {
     if (cat === 'todos') return products
@@ -140,18 +147,43 @@ export function Home() {
         }
       >
         {homeBannerUrl ? (
-          <div className="hero-banner-image-wrap">
-            <img
-              key={bannerCacheKey}
-              src={`${homeBannerUrl}${homeBannerUrl.includes('?') ? '&' : '?'}v=${bannerCacheKey}`}
-              alt=""
-              className="hero-banner-image"
-              loading="eager"
-            />
-          </div>
+          <>
+            <div className="hero-banner-image-wrap">
+              <img
+                key={bannerCacheKey}
+                src={`${homeBannerUrl}${homeBannerUrl.includes('?') ? '&' : '?'}v=${bannerCacheKey}`}
+                alt=""
+                className="hero-banner-image"
+                loading="eager"
+              />
+            </div>
+            {establishment ? (
+              <div className="hero-under-brand">
+                {establishment.logo_url ? (
+                  <img
+                    src={establishment.logo_url}
+                    alt=""
+                    className="hero-under-brand-logo"
+                  />
+                ) : null}
+                <h2 className="hero-under-brand-title">{establishment.name}</h2>
+              </div>
+            ) : null}
+          </>
         ) : (
           <div className="hero-inner">
-            <h1>Cardápio do dia</h1>
+            {establishment?.logo_url ? (
+              <img
+                src={establishment.logo_url}
+                alt=""
+                className="hero-establishment-logo"
+              />
+            ) : null}
+            <h1>
+              {establishment?.name?.trim()
+                ? establishment.name.trim()
+                : 'Cardápio do dia'}
+            </h1>
             <p className="hero-sub">
               Pratos do dia, salgados, doces, sobremesas, bebidas e combos — entrega ou
               retirada.

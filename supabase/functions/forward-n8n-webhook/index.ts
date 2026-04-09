@@ -54,13 +54,17 @@ Deno.serve(async (req) => {
 
   if (!allowed && payload.event === 'order_created') {
     const orderNumber = payload.order_number
+    const establishmentId = payload.establishment_id
     if (typeof orderNumber === 'string' && orderNumber.trim() !== '') {
       const admin = createClient(supabaseUrl, serviceKey)
-      const { data: order } = await admin
+      let query = admin
         .from('orders')
-        .select('id')
+        .select('id, establishment_id')
         .eq('order_number', orderNumber.trim())
-        .maybeSingle()
+      if (typeof establishmentId === 'string' && establishmentId.trim() !== '') {
+        query = query.eq('establishment_id', establishmentId.trim())
+      }
+      const { data: order } = await query.maybeSingle()
       if (order) allowed = true
     }
   }
@@ -73,11 +77,11 @@ Deno.serve(async (req) => {
   }
 
   const admin = createClient(supabaseUrl, serviceKey)
-  const { data: row, error: rowErr } = await admin
-    .from('store_settings')
-    .select('n8n_webhook_url')
-    .eq('id', 1)
-    .maybeSingle()
+  const establishmentId =
+    typeof payload.establishment_id === 'string' ? payload.establishment_id.trim() : ''
+  let settingsQuery = admin.from('store_settings').select('n8n_webhook_url')
+  if (establishmentId) settingsQuery = settingsQuery.eq('establishment_id', establishmentId)
+  const { data: row, error: rowErr } = await settingsQuery.maybeSingle()
 
   if (rowErr) {
     return new Response(JSON.stringify({ error: rowErr.message }), {

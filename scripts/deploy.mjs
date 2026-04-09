@@ -6,6 +6,8 @@
  *
  * Opcional: DEPLOY_SKIP_VPS=1 | DEPLOY_SKIP_SUPABASE=1 | DEPLOY_NO_PURGE=1
  *           DEPLOY_PORT=22
+ * Passo 3 (functions deploy): use SUPABASE_PROJECT_REF no .env e, se o CLI não
+ * tiver login, SUPABASE_ACCESS_TOKEN (sbp_...) no .env ou na variável de ambiente.
  */
 import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
@@ -152,12 +154,36 @@ if (!skipVps) {
 
 // --- 3) Supabase
 if (!skipSb) {
+  const projectRef = pick(merged, 'SUPABASE_PROJECT_REF')
+  const tokenFromFile = pick(merged, 'SUPABASE_ACCESS_TOKEN')
+  const deployEnv = {
+    ...process.env,
+    ...(tokenFromFile ? { SUPABASE_ACCESS_TOKEN: tokenFromFile } : {}),
+  }
+
+  const args = [
+    '--yes',
+    'supabase@latest',
+    'functions',
+    'deploy',
+    'forward-n8n-webhook',
+  ]
+  if (projectRef) {
+    args.push('--project-ref', projectRef)
+  }
+
   console.log('[deploy] 3/3 supabase functions deploy forward-n8n-webhook')
-  const s = spawnSync(
-    'npx',
-    ['--yes', 'supabase@latest', 'functions', 'deploy', 'forward-n8n-webhook'],
-    { cwd: root, stdio: 'inherit', shell: true },
-  )
+  if (!projectRef) {
+    console.warn(
+      '[deploy] aviso: SUPABASE_PROJECT_REF ausente no .env — deploy da função pode falhar sem projeto ligado.',
+    )
+  }
+  const s = spawnSync('npx', args, {
+    cwd: root,
+    stdio: 'inherit',
+    shell: true,
+    env: deployEnv,
+  })
   if (s.status !== 0) process.exit(s.status ?? 1)
 } else {
   console.log('[deploy] 3/3 Supabase ignorado (DEPLOY_SKIP_SUPABASE=1)')

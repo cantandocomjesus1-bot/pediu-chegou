@@ -14,6 +14,7 @@ export type OrderStatus = 'pendente' | 'confirmado_preparo' | 'na_rua'
 
 export type ProductRow = {
   id: string
+  establishment_id: string
   name: string
   description: string | null
   price: number
@@ -26,6 +27,7 @@ export type ProductRow = {
 
 export type StoreSettingsRow = {
   id: number
+  establishment_id: string
   store_street: string
   store_number: string
   store_cep: string
@@ -59,6 +61,7 @@ export type OrderItem = {
 
 export type OrderRow = {
   id: string
+  establishment_id: string
   order_number: string
   status: OrderStatus
   customer_name: string
@@ -75,5 +78,17 @@ export type OrderRow = {
   /** Metros (rota OSRM / Haversine), persistido no pedido */
   route_distance_m: number | null
   total: number
+  created_at: string | null
+}
+
+export type EstablishmentStatus = 'active' | 'inactive'
+
+export type EstablishmentRow = {
+  id: string
+  name: string
+  slug: string
+  owner_id: string
+  logo_url: string | null
+  status: EstablishmentStatus
   created_at: string | null
 }

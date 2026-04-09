@@ -23,10 +23,12 @@ import {
 import { sendN8nWebhook } from '../lib/n8nWebhook'
 import { supabase, type StoreSettingsRow } from '../lib/supabase'
 import { useCart } from '../context/CartContext'
+import { useTenant } from '../context/TenantContext'
 
 const PAYMENTS = ['Pix', 'Cartão na entrega', 'Dinheiro']
 
 export function Checkout() {
+  const { establishment } = useTenant()
   const { lines, subtotal, setQty, removeLine, clear } = useCart()
   const [settings, setSettings] = useState<StoreSettingsRow | null>(null)
 
@@ -64,15 +66,16 @@ export function Checkout() {
   } | null>(null)
 
   useEffect(() => {
+    if (!establishment) return
     supabase
       .from('store_settings')
       .select('*')
-      .eq('id', 1)
+      .eq('establishment_id', establishment.id)
       .single()
       .then(({ data }) => {
         if (data) setSettings(data as StoreSettingsRow)
       })
-  }, [])
+  }, [establishment])
 
   const deliveryFee = useMemo(() => {
     if (fulfillment === 'retirada' || routeDistanceM == null || !settings) return 0
@@ -173,7 +176,7 @@ export function Checkout() {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
-    if (lines.length === 0 || !settings) return
+    if (lines.length === 0 || !settings || !establishment) return
     const name = customerName.trim()
     const wa = onlyDigitsPhone(customerWa)
     if (!name || wa.length < 10) {
@@ -202,6 +205,7 @@ export function Checkout() {
     for (let attempt = 0; attempt < 12; attempt++) {
       orderNumber = randomOrderNumber()
       const { error } = await supabase.from('orders').insert({
+        establishment_id: establishment.id,
         order_number: orderNumber,
         status: 'pendente',
         customer_name: name,
@@ -267,6 +271,7 @@ export function Checkout() {
     if (settings.n8n_webhook_url?.trim()) {
       const hook = await sendN8nWebhook(settings.n8n_webhook_url, {
         event: 'order_created',
+        establishment_id: establishment.id,
         order_number: orderNumber,
         customer_whatsapp: wa,
         customer_name: name,
@@ -300,6 +305,20 @@ export function Checkout() {
         <p className="muted">Seu carrinho está vazio.</p>
         <Link to="/" className="btn primary">
           Voltar ao cardápio
+        </Link>
+      </div>
+    )
+  }
+
+  if (!establishment) {
+    return (
+      <div className="page narrow">
+        <h1>Carrinho</h1>
+        <p className="muted">
+          Selecione uma loja valida para finalizar pedidos.
+        </p>
+        <Link to="/" className="btn primary">
+          Voltar
         </Link>
       </div>
     )

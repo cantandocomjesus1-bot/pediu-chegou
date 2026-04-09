@@ -1,0 +1,31 @@
+Ordem para um projeto Supabase NOVO (vazio)
+============================================
+
+1) Criar o super admin no Auth — UMA das opções:
+
+   A) Painel: Authentication → Users → Add user
+      - Email exato: borgescaio1994@gmail.com
+      - Senha à tua escolha
+      - Marcar "Auto Confirm User" (importante)
+
+   B) SQL: 00_create_super_admin_auth.sql
+      - Substituir SUA_SENHA_AQUI pela senha, depois Run
+
+2) SQL Editor → colar e executar: bootstrap_empty_project.sql
+   (cria tabelas products, orders, store_settings)
+
+3) Executar: migration_multitenant.sql
+   (establishments, RLS, establishment_id, função find_user_id_by_email)
+   Se der erro a pedir o utilizador: volta ao passo 1.
+
+4) Executar: migration_home_banner.sql
+
+5) Opcional: seed_menu_brasil.sql (cardápio de exemplo na loja loja-principal)
+
+6) Storage (painel): criar bucket público "menu-images" se for usar fotos no cardápio
+   (Policies de Storage conforme a doc do Supabase, se necessário)
+
+7) Edge Functions: fazer deploy de forward-n8n-webhook e admin-upsert-owner (se usares)
+
+Referência do projeto no .env: deve coincidir com o URL em VITE_SUPABASE_URL
+(Ex.: .../project/dfxulmomrcjwuflfpipj)

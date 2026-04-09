@@ -1,14 +1,25 @@
--- Cardápio de exemplo (Brasil) — executar no SQL Editor do Supabase
--- Só insere se a tabela products estiver vazia (evita duplicar ao reexecutar).
+-- Cardápio de exemplo (Brasil) — executar DEPOIS de migration_multitenant.sql
+-- Associa produtos ao establishment slug loja-principal.
 -- Fotos: adicione image_url no Admin ou via UPDATE após subir ficheiros ao Storage.
 DO $$
+DECLARE
+  est_id uuid;
 BEGIN
-  IF EXISTS (SELECT 1 FROM public.products LIMIT 1) THEN
-    RAISE NOTICE 'Já existem produtos; seed ignorado. Apague os produtos se quiser reimportar.';
+  SELECT id INTO est_id FROM public.establishments WHERE slug = 'loja-principal' LIMIT 1;
+  IF est_id IS NULL THEN
+    RAISE NOTICE 'Nenhum establishment loja-principal. Rode migration_multitenant.sql antes.';
     RETURN;
   END IF;
 
-  INSERT INTO public.products (name, description, price, category, sort_order) VALUES
+  IF EXISTS (SELECT 1 FROM public.products WHERE establishment_id = est_id LIMIT 1) THEN
+    RAISE NOTICE 'Já existem produtos nesta loja; seed ignorado.';
+    RETURN;
+  END IF;
+
+  INSERT INTO public.products (name, description, price, category, sort_order, establishment_id)
+  SELECT v.name, v.description, v.price, v.category, v.sort_order, est_id
+  FROM (
+  VALUES
   ('Feijoada completa (individual)', 'Arroz, feijão preto, carnes, couve, farofa e laranja', 42.90, 'pratos_do_dia', 10),
   ('PF bife acebolado', 'Arroz, feijão, bife grelhado, batata frita e salada', 36.90, 'pratos_do_dia', 20),
   ('Strogonoff de frango', 'Arroz branco, batata palha e salada', 34.90, 'pratos_do_dia', 30),
@@ -98,5 +109,6 @@ BEGIN
   ('Combo marmita', 'Arroz, feijão, bife, salada e batata', 38.90, 'especiais', 70),
   ('Combo churrasco', 'Pão de alho + carne + farofa + refri', 72.90, 'especiais', 80),
   ('Combo fim de semana', 'Torta 1kg + 12 salgados mistos', 98.90, 'especiais', 90),
-  ('Combo escritório', '5 salgados + água + doce', 29.90, 'especiais', 100);
+  ('Combo escritório', '5 salgados + água + doce', 29.90, 'especiais', 100)
+  ) AS v(name, description, price, category, sort_order);
 END $$;
